@@ -21,7 +21,7 @@ function engine(on: any, steps: Array<Array<any>>, saved: Record<string, unknown
   on('command.register', () => ({ value: { command: 'live-typing' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.close', () => ({ value: undefined }))
-  on('ui.focus', () => ({}))
+  on('ui.focus', { plugin: '*' }, () => ({})) // the elements are the mod's: a hook naming no plugin hears only its own
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('prompt.submit', (_: any, e: any) => e)
   on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))

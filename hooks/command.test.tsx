@@ -29,7 +29,8 @@ function engine(on: any, saved: Record<string, unknown> = {}, placed = true, ste
     return { value: placed ? { isPlaced: true } : { isPlaced: false, reason: 'no-surface' } }
   })
   on('ui.close', () => ({ value: undefined }))
-  on('ui.focus', () => ({}))
+  // the engine moving the ring; `plugin: '*'`, as the elements are the mod's (a hook naming no plugin hears its own)
+  on('ui.focus', { plugin: '*' }, () => ({}))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('prompt.submit', (_: any, e: any) => e)
   on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))

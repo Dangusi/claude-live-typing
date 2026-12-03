@@ -53,6 +53,15 @@ function rowsOf(node: any): number {
 }
 const inner = (tree: any) => (tree.children ?? tree.props?.children)[0]
 
+// The band is asked once for each plugin that hooks it and stacks their rows (AbovePromptList); the test's
+// own ENGINE hook is one of them. This is the mod's row: exactly one, stamped with its name.
+function ownRow(drawn: any): any {
+  if (drawn?.part?.plugin === 'live-typing') return drawn
+  const mine = (drawn?.children ?? []).filter((row: any) => row?.part?.plugin === 'live-typing')
+  expect(mine).toHaveLength(1)
+  return mine[0]
+}
+
 const code = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n')
 
 for (const maxRows of [6, 8, 9, 10, 17, 30, 60]) {
@@ -66,7 +75,7 @@ for (const maxRows of [6, 8, 9, 10, 17, 30, 60]) {
     for (let i = 0; i < 12; i++) {
       // the band opens a couple of rows per draw
       const ui = await $.ui.mount(props(maxRows, 75) as any)
-      tree = await ui.drawn()
+      tree = ownRow(await ui.drawn())
       await ui.unmount()
     }
     expect(tree.props.height).toBeLessThanOrEqual(capOf(maxRows))
@@ -83,7 +92,7 @@ test('a reply never shows its bullet alone on a blank row', async ($, on) => {
     now = bandOf({ block: block({ kind: 'text', source, shown: source.length, typing: false }) })
     for (const maxRows of [9, 10, 11, 12, 13, 14]) {
       const ui = await $.ui.mount(props(maxRows, 40) as any)
-      const rows: any[] = inner(await ui.drawn()).children // one Text per row: [bullet or gutter, the row's words, caret]
+      const rows: any[] = inner(ownRow(await ui.drawn())).children // one Text per row: [bullet or gutter, the row's words, caret]
       await ui.unmount()
       const bullets = rows.filter((r) => typeof r.children?.[0] === 'object') // the bullet is a Text of its own
       expect(bullets).toHaveLength(1)
@@ -119,7 +128,7 @@ test("a smaller second surface drawing the same band does not hold the terminal'
   }))
   const draw = async (surface: string, maxRows: number) => {
     const ui = await $.ui.mount({ ...props(maxRows, 75), surface, requestId: 'above-' + surface } as any)
-    const tree: any = await ui.drawn()
+    const tree: any = ownRow(await ui.drawn())
     await ui.unmount()
     return tree.props.height as number
   }
