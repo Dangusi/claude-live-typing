@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-// The snow above the prompt: on by default, only where there is room and nothing types, cheap, remembered when off.
+// The snow above the prompt: on by default, behind the text, repainted in place, remembered when off.
 
 const PRES = { isFullscreen: false, columns: 100 } as any
 const ORIGIN = { kind: 'composer' } as any
@@ -56,27 +56,25 @@ const start = ($: any) => $.session.start({ cwd: '/', surface: 'terminal', isInt
 const run = ($: any, args: string) => $.command.run({ command: 'live-typing', args, origin: ORIGIN, presentation: PRES })
 
 
-import { newSnow, SNOW_ROWS, snowCells, stepSnow } from './snow.js'
+import { newSnow, snowCells, stepSnow } from './snow.js'
 
-const BAND = (more: Record<string, unknown> = {}, surface = 'terminal') => ({
-  plugin: 'live-typing', surface, component: 'AbovePrompt', requestId: 'abovePrompt',
-  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 40, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {}, ...more },
-})
-const falls = async ($: any, more = {}, surface = 'terminal') => {
-  const ui = await $.ui.mount(BAND(more, surface) as any)
-  const is = surface === 'terminal' && !!(await ui.find({ type: 'Raster' } as any))
+const LAYER = { plugin: 'live-typing', surface: 'terminal', component: 'Underlay', requestId: 'site:underlay', props: { columns: 100, rows: 40, isWorking: false, view: {} } }
+const BAND = {
+  plugin: 'live-typing', surface: 'terminal', component: 'AbovePrompt', requestId: 'abovePrompt',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 40, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+}
+const falls = async ($: any, site: any = LAYER) => {
+  const ui = await $.ui.mount(site)
+  const is = !!(await ui.find({ type: 'Raster' } as any))
   await ui.unmount()
   return is
 }
 
-test('it falls by default, on the terminal only, and not without room or during a survey', async ($, on) => {
+test('it falls by default, behind the whole window, and leaves the band above the prompt alone', async ($, on) => {
   engine(on)
   await start($)
   expect(await falls($)).toBe(true)
-  expect(await falls($, { maxRows: 6 })).toBe(false)
-  expect(await falls($, { bodyColumns: 20 })).toBe(false)
-  expect(await falls($, { hasSurvey: true })).toBe(false)
-  expect(await falls($, {}, 'desktop')).toBe(false)
+  expect(await falls($, BAND)).toBe(false)
 })
 
 test('/live-typing snow off stops it and is remembered; on brings it back; a wrong word changes nothing', async ($, on) => {
@@ -102,26 +100,26 @@ test('its timer repaints cells in place and stops once they are off the screen',
   let isShown = true
   on('ui.blit', (_: any, e: any) => {
     paints += 1
-    expect([e.requestId, e.key]).toEqual(['abovePrompt', 'snow'])
+    expect([e.requestId, e.key]).toEqual(['site:underlay', 'snow'])
     return { value: isShown ? {} : { deny: 'not mounted' } }
   })
   await start($)
-  const ui = await $.ui.mount(BAND() as any)
+  const ui = await $.ui.mount(LAYER as any)
   await clock.advance(1000)
-  expect(paints).toBe(5)
+  expect(paints).toBe(4)
   isShown = false
   await clock.advance(2000)
-  expect(paints).toBe(6)
+  expect(paints).toBe(5)
   await ui.unmount()
 })
 
-test('every picture has the right size, and the drift never buries the strip', () => {
+test('every picture has the size of the window, with no flake outside it', () => {
   let n = 7
   const random = () => (n = (n * 16807) % 2147483647) / 2147483647
-  const s = newSnow(60, random)
-  for (let i = 0; i < 3000; i++) stepSnow(s)
-  expect(snowCells(s).length).toBe(60 * SNOW_ROWS * 16) // 12 bytes a cell, in base64
-  expect(Math.max(...s.pile) <= 3).toBe(true)
-  expect(s.pile.filter((p) => p >= 1).length > 0).toBe(true)
-  expect(s.flakes.every((f) => f.x >= 0 && f.x < 60 && f.y < SNOW_ROWS)).toBe(true)
+  const s = newSnow(60, 20, random)
+  for (let i = 0; i < 500; i++) {
+    stepSnow(s)
+    expect(s.flakes.every((f) => f.x >= 0 && f.x < 60 && f.y >= 0 && f.y < 20)).toBe(true)
+  }
+  expect(snowCells(s).length).toBe(60 * 20 * 16) // 12 bytes a cell, in base64
 })

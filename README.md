@@ -25,7 +25,7 @@ Then run `/reload-plugins` or start a new session. Typing is on from the start.
 `/live-typing` opens a small picker: arrows to move, Enter to choose, Esc to close.
 
 - Typing: On, Demo (the next reply only, slow enough to follow, then back), Off.
-- Snow: On, Off. In the terminal, snow falls in three rows above the prompt while nothing types there, and makes way when something does. It is on from the start.
+- Snow: On, Off. In the terminal's fullscreen layout (`"tui": "fullscreen"`), snow falls over the whole window, behind the text and never on it. It is on from the start.
 - Agents in the main view: Full (a helper agent's live typing under its name, while Claude is idle or waiting on it), Brief (just its name and what it is doing, when it starts and finishes), Off.
 
 The same without the picker:

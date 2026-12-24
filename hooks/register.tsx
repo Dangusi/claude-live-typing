@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentsMain, Band, BlockView, Mode, PickerGroup, RunRow } from '../types'
-import { newSnow, SNOW_MS, SNOW_ROWS, snowCells, stepSnow } from './snow.js'
+import { newSnow, SNOW_MS, snowCells, stepSnow } from './snow.js'
 import type { Snow } from './snow.js'
 
 // Live typing. `/live-typing` opens a small picker; `/live-typing on | off | demo` and
@@ -25,7 +25,7 @@ import type { Snow } from './snow.js'
 // full = while Claude is idle (or only waiting on a helper it started), the helper's band under its name;
 // brief = just a name row when an agent starts or finishes; off = nothing. ▾ hide / ▸ show next to an
 // agent's name switches between full and brief.
-// Snow (terminal, on by default, remembered): falls in a few rows above the prompt while the band has nothing to show.
+// Snow (terminal, fullscreen layout; on by default, remembered): falls over the whole window, behind the text.
 
 const tick = atom({ plugin: 'live-typing', key: 'tick' } as const, 0)
 const band = atom({ plugin: 'live-typing', key: 'band' } as const, null)
@@ -38,8 +38,7 @@ const pickerStart = atom({ plugin: 'live-typing', key: 'pickerStart' } as const,
 const AGENTS_STORE_KEY = 'agentsMain'
 const TYPING_STORE_KEY = 'typing'
 const SNOW_STORE_KEY = 'snow'
-const SNOW_MIN_ROOM = 9 // rows above the prompt; with less, the room is the conversation's
-const SNOW_MIN_COLUMNS = 30
+const SNOW_SITE = 'site:underlay' // where the engine draws the layer behind the interface
 const PICKER = 'live-typing' // the picker pane's id
 const PICKER_ROWS = 17
 const LABEL_CELLS = 9 // the picker's label column: "Brief ✔" and a gap
@@ -60,7 +59,7 @@ const AGENTS_OPTIONS: { value: AgentsMain; label: string; what: string }[] = [
 ]
 const SNOW_WORDS: Record<string, boolean> = { on: true, off: false }
 const SNOW_OPTIONS = [
-  { value: true, label: 'On', what: 'falls above the prompt while nothing types there' },
+  { value: true, label: 'On', what: 'falls over the whole window, behind the text (fullscreen)' },
   { value: false, label: 'Off', what: 'no snow' },
 ]
 // A word's meaning in one of the tables above (own keys only: `constructor` is no setting).
@@ -88,11 +87,10 @@ async function setSnow($: EngineInterface, v: boolean) {
   }
 }
 
-// The strip on screen, and the site it was drawn in. The timer repaints its cells; once they are no longer
-// on screen (the band types, the snow is off) the repaint is refused and the timer stops until the next draw.
+// The snow on screen. The timer repaints its cells; once they are no longer on screen (it was turned off) the
+// repaint is refused and the timer stops until the next draw.
 let snow: Snow | null = null
 let snowNow = '' // its cells as last painted
-let snowSite = ''
 let snowTimer: { cancel: () => void } | null = null
 
 function startSnow($: EngineInterface) {
@@ -106,7 +104,7 @@ async function fall($: EngineInterface) {
   snowNow = snowCells(snow)
   let shown = false
   try {
-    const r = await $.ui.blit({ requestId: snowSite, key: 'snow', cells: snowNow })
+    const r = await $.ui.blit({ requestId: SNOW_SITE, key: 'snow', cells: snowNow })
     shown = !('deny' in r)
   } catch {
     // not on screen
@@ -1391,6 +1389,21 @@ export const register: Register = (on) => {
     }
   })
 
+  // The snow: a layer over the whole window, which shows only where the interface left a blank.
+  on('ui.render', { component: 'Underlay' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || !(await read($, snowOn))) return next(e)
+    const { Raster } = $.ui.resolve(e)
+    const columns = Math.min(512, e.props.columns)
+    const rows = Math.min(256, e.props.rows)
+    if (columns < 1 || rows < 1) return next(e)
+    if (snow?.columns !== columns || snow.rows !== rows) {
+      snow = newSnow(columns, rows)
+      snowNow = snowCells(snow)
+    }
+    startSnow($)
+    return <Raster key="snow" columns={columns} rows={rows} cells={snowNow} />
+  })
+
   // on / demo: the band above the prompt.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface === 'terminal' && e.viewport) fullscreen = e.viewport.isFullscreen === true
@@ -1435,21 +1448,6 @@ export const register: Register = (on) => {
     const b = chosen
     const { Box, Text, Code, Button } = $.ui.resolve(e)
     const size = sizeOf(String(e.surface)) // this surface's own band: its room is not another surface's
-    // The snow's strip, for when the band has nothing to show (null: no snow here).
-    const strip = async () => {
-      const columns = Math.min(512, e.props.bodyColumns)
-      if (e.surface !== 'terminal' || e.props.maxRows < SNOW_MIN_ROOM || columns < SNOW_MIN_COLUMNS || !(await read($, snowOn))) return null
-      const { Raster } = $.ui.resolve(e)
-      if (snow?.columns !== columns) {
-        snow = newSnow(columns)
-        snowNow = snowCells(snow)
-      }
-      snowSite = e.requestId
-      size.rows = SNOW_ROWS // the band opens from the strip's height, and closes down to it: nothing jumps
-      size.easing = false
-      startSnow($)
-      return <Raster key="snow" columns={columns} rows={SNOW_ROWS} cells={snowNow} />
-    }
     if (!b || b.inflow || e.props.hasSurvey) {
       // The band is done (or the reply types in the transcript itself): close it a row at a time instead of
       // letting everything below jump at once.
@@ -1457,8 +1455,6 @@ export const register: Register = (on) => {
         size.snap = false
         size.rows = 0 // the text moved into the transcript: its rows go at once, the transcript takes them
       }
-      const falling = e.props.hasSurvey || size.rows > SNOW_ROWS ? null : await strip()
-      if (falling) return falling
       if (e.props.hasSurvey || size.rows <= 0) {
         size.rows = 0
         size.easing = false

@@ -102,7 +102,7 @@ declare module 'claude-code' {
       /** How helper agents show in the main view (mirrors the store, so the band redraws on a change). */
       agentsMain: AgentsMain
       mode: Mode
-      /** Snow above the prompt while the band has nothing to show (terminal; remembered). */
+      /** Snow over the whole window, behind the text (terminal, fullscreen layout; remembered). */
       snow: boolean
       /** The picker option the keyboard is on (`typing:on`, `agents:brief`, ...), '' for none. */
       pickerFocus: string
