@@ -2,6 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { AgentsMain, Band, BlockView, Mode, PickerGroup, RunRow } from '../types'
+import { newSnow, SNOW_MS, SNOW_ROWS, snowCells, stepSnow } from './snow.js'
+import type { Snow } from './snow.js'
 
 // Live typing. `/live-typing` opens a small picker; `/live-typing on | off | demo` and
 // `/live-typing agents full | brief | off` switch directly.
@@ -23,18 +25,23 @@ import type { AgentsMain, Band, BlockView, Mode, PickerGroup, RunRow } from '../
 // full = while Claude is idle (or only waiting on a helper it started), the helper's band under its name;
 // brief = just a name row when an agent starts or finishes; off = nothing. ▾ hide / ▸ show next to an
 // agent's name switches between full and brief.
+// Snow (terminal, on by default, remembered): falls in a few rows above the prompt while the band has nothing to show.
 
 const tick = atom({ plugin: 'live-typing', key: 'tick' } as const, 0)
 const band = atom({ plugin: 'live-typing', key: 'band' } as const, null)
 const agentBands = atom({ plugin: 'live-typing', key: 'agents' } as const, {})
 const agentsMain = atom({ plugin: 'live-typing', key: 'agentsMain' } as const, 'off')
 const mode = atom({ plugin: 'live-typing', key: 'mode' } as const, 'on')
+const snowOn = atom({ plugin: 'live-typing', key: 'snow' } as const, true)
 const pickerFocus = atom({ plugin: 'live-typing', key: 'pickerFocus' } as const, '')
 const pickerStart = atom({ plugin: 'live-typing', key: 'pickerStart' } as const, 'typing')
 const AGENTS_STORE_KEY = 'agentsMain'
 const TYPING_STORE_KEY = 'typing'
+const SNOW_STORE_KEY = 'snow'
+const SNOW_MIN_ROOM = 9 // rows above the prompt; with less, the room is the conversation's
+const SNOW_MIN_COLUMNS = 30
 const PICKER = 'live-typing' // the picker pane's id
-const PICKER_ROWS = 13
+const PICKER_ROWS = 17
 const LABEL_CELLS = 9 // the picker's label column: "Brief ✔" and a gap
 const AGENT_TOOLS = new Set(['Agent', 'Task']) // the tool that starts a helper agent (Task: its older name)
 
@@ -51,11 +58,17 @@ const AGENTS_OPTIONS: { value: AgentsMain; label: string; what: string }[] = [
   { value: 'brief', label: 'Brief', what: 'just its name and what it is doing' },
   { value: 'off', label: 'Off', what: "only Claude's own work" },
 ]
+const SNOW_WORDS: Record<string, boolean> = { on: true, off: false }
+const SNOW_OPTIONS = [
+  { value: true, label: 'On', what: 'falls above the prompt while nothing types there' },
+  { value: false, label: 'Off', what: 'no snow' },
+]
 // A word's meaning in one of the tables above (own keys only: `constructor` is no setting).
 const wordOf = <T,>(table: Record<string, T>, w: unknown): T | undefined =>
   typeof w === 'string' && Object.prototype.hasOwnProperty.call(table, w) ? table[w] : undefined
 const whatOf = <T extends string>(list: { value: T; what: string }[], v: T) => list.find((o) => o.value === v)?.what ?? ''
-const USAGE = 'Use /live-typing on | off | demo, or /live-typing agents full | brief | off; /live-typing alone opens the picker.'
+const USAGE =
+  'Use /live-typing on | off | demo, /live-typing agents full | brief | off, or /live-typing snow on | off; /live-typing alone opens the picker.'
 
 async function setAgentsMain($: EngineInterface, v: AgentsMain) {
   await update($, agentsMain, () => v)
@@ -63,6 +76,44 @@ async function setAgentsMain($: EngineInterface, v: AgentsMain) {
     await $.store.set(AGENTS_STORE_KEY, v)
   } catch {
     // kept for this session only
+  }
+}
+
+async function setSnow($: EngineInterface, v: boolean) {
+  await update($, snowOn, () => v)
+  try {
+    await $.store.set(SNOW_STORE_KEY, v)
+  } catch {
+    // kept for this session only
+  }
+}
+
+// The strip on screen, and the site it was drawn in. The timer repaints its cells; once they are no longer
+// on screen (the band types, the snow is off) the repaint is refused and the timer stops until the next draw.
+let snow: Snow | null = null
+let snowNow = '' // its cells as last painted
+let snowSite = ''
+let snowTimer: { cancel: () => void } | null = null
+
+function startSnow($: EngineInterface) {
+  if (snowTimer) return
+  snowTimer = $.clock.every(SNOW_MS, () => fall($))
+}
+
+async function fall($: EngineInterface) {
+  if (!snow) return
+  stepSnow(snow)
+  snowNow = snowCells(snow)
+  let shown = false
+  try {
+    const r = await $.ui.blit({ requestId: snowSite, key: 'snow', cells: snowNow })
+    shown = !('deny' in r)
+  } catch {
+    // not on screen
+  }
+  if (!shown) {
+    snowTimer?.cancel()
+    snowTimer = null
   }
 }
 
@@ -86,7 +137,7 @@ async function setTyping($: EngineInterface, chosen: Mode) {
 }
 
 async function statusLine($: EngineInterface) {
-  return `Live typing: ${await read($, mode)} · agents in the main view: ${await read($, agentsMain)}. ${USAGE}`
+  return `Live typing: ${await read($, mode)} · agents in the main view: ${await read($, agentsMain)} · snow: ${(await read($, snowOn)) ? 'on' : 'off'}. ${USAGE}`
 }
 
 // The picker: a small dialog above the prompt (arrows + Enter, Esc closes). Where no pane can be shown
@@ -817,6 +868,13 @@ export const register: Register = (on) => {
     const shows = wordOf(AGENTS_WORDS, savedAgents)
     await update($, agentsMain, () => shows ?? 'off')
     if (savedAgents === 'name') await setAgentsMain($, 'brief')
+    // Snow: on unless it was turned off.
+    try {
+      const saved = await $.store.get(SNOW_STORE_KEY)
+      await update($, snowOn, () => saved !== false)
+    } catch {
+      // nothing saved
+    }
     // Typing: on or off as last chosen (on for anyone who never chose); a demo still running across a
     // reload stays. An older version kept `live` in this session's state: that is `on`.
     let savedTyping: unknown
@@ -834,7 +892,7 @@ export const register: Register = (on) => {
     await $.command.register({
       name: 'live-typing',
       description: 'Live typing above the prompt: no argument opens the settings picker',
-      argumentHint: '[on|off|demo] or [agents full|brief|off]',
+      argumentHint: '[on|off|demo], [agents full|brief|off] or [snow on|off]',
       immediate: true, // switching off (or on) works in the middle of a long reply too
     })
     return next(e)
@@ -941,6 +999,14 @@ export const register: Register = (on) => {
       await setAgentsMain($, v)
       return { text: `Agents in the main view: ${v} (${whatOf(AGENTS_OPTIONS, v)}).` }
     }
+    if (first === 'snow') {
+      const want = words[1] ?? ''
+      if (!want) return openPicker($, 'snow')
+      const v = wordOf(SNOW_WORDS, want)
+      if (v === undefined) return unknown(want)
+      await setSnow($, v)
+      return { text: `Snow: ${v ? 'on' : 'off'}.` }
+    }
     if (!first) return openPicker($, 'typing')
     const chosen = wordOf(TYPING_WORDS, first)
     if (!chosen) return unknown(first)
@@ -965,6 +1031,7 @@ export const register: Register = (on) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const typing = await read($, mode)
     const shows = await read($, agentsMain)
+    const snows = await read($, snowOn)
     const focus = e.props.isFocused ? await read($, pickerFocus) : ''
     const start = await read($, pickerStart)
     const option = (group: PickerGroup, value: string, label: string, what: string, current: boolean, pick: () => Promise<void>) => {
@@ -1003,6 +1070,9 @@ export const register: Register = (on) => {
         <Box height={1} />
         <Text>Agents in the main view</Text>
         {AGENTS_OPTIONS.map((o) => option('agents', o.value, o.label, o.what, shows === o.value, () => setAgentsMain($, o.value)))}
+        <Box height={1} />
+        <Text>Snow</Text>
+        {SNOW_OPTIONS.map((o) => option('snow', o.label.toLowerCase(), o.label, o.what, snows === o.value, () => setSnow($, o.value)))}
         <Box height={1} />
         <Text dimColor wrap="truncate-end">
           ↑↓ move · Enter choose · Esc close
@@ -1365,6 +1435,21 @@ export const register: Register = (on) => {
     const b = chosen
     const { Box, Text, Code, Button } = $.ui.resolve(e)
     const size = sizeOf(String(e.surface)) // this surface's own band: its room is not another surface's
+    // The snow's strip, for when the band has nothing to show (null: no snow here).
+    const strip = async () => {
+      const columns = Math.min(512, e.props.bodyColumns)
+      if (e.surface !== 'terminal' || e.props.maxRows < SNOW_MIN_ROOM || columns < SNOW_MIN_COLUMNS || !(await read($, snowOn))) return null
+      const { Raster } = $.ui.resolve(e)
+      if (snow?.columns !== columns) {
+        snow = newSnow(columns)
+        snowNow = snowCells(snow)
+      }
+      snowSite = e.requestId
+      size.rows = SNOW_ROWS // the band opens from the strip's height, and closes down to it: nothing jumps
+      size.easing = false
+      startSnow($)
+      return <Raster key="snow" columns={columns} rows={SNOW_ROWS} cells={snowNow} />
+    }
     if (!b || b.inflow || e.props.hasSurvey) {
       // The band is done (or the reply types in the transcript itself): close it a row at a time instead of
       // letting everything below jump at once.
@@ -1372,6 +1457,8 @@ export const register: Register = (on) => {
         size.snap = false
         size.rows = 0 // the text moved into the transcript: its rows go at once, the transcript takes them
       }
+      const falling = e.props.hasSurvey || size.rows > SNOW_ROWS ? null : await strip()
+      if (falling) return falling
       if (e.props.hasSurvey || size.rows <= 0) {
         size.rows = 0
         size.easing = false

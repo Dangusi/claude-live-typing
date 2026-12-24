@@ -1,7 +1,7 @@
 {
   "name": "live-typing",
-  "version": "1.4.4",
-  "description": "Shows Claude's work live above the prompt: replies, thinking, code and commands type out letter by letter as they stream",
+  "version": "1.5.0",
+  "description": "Shows Claude's work live above the prompt: replies, thinking, code and commands type out letter by letter as they stream. Snow falls there while nothing types",
   "author": { "name": "Dangis" },
   "license": "MIT",
   "types": "./types/index.d.ts"

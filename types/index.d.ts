@@ -17,7 +17,7 @@ export type Mode = 'on' | 'demo' | 'off'
 export type AgentsMain = 'full' | 'brief' | 'off'
 
 /** Which setting the picker's focus starts on. */
-export type PickerGroup = 'typing' | 'agents'
+export type PickerGroup = 'typing' | 'agents' | 'snow'
 
 /** A tool call's state, as a row or as a code card's header. */
 export type RunRow = {
@@ -102,6 +102,8 @@ declare module 'claude-code' {
       /** How helper agents show in the main view (mirrors the store, so the band redraws on a change). */
       agentsMain: AgentsMain
       mode: Mode
+      /** Snow above the prompt while the band has nothing to show (terminal; remembered). */
+      snow: boolean
       /** The picker option the keyboard is on (`typing:on`, `agents:brief`, ...), '' for none. */
       pickerFocus: string
       /** Which setting the picker's focus starts on when it opens. */

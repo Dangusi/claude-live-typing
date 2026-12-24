@@ -102,7 +102,7 @@ test('/live-typing alone opens the picker as a small keyboard dialog', async ($,
   expect(r.text).toBe(undefined) // the picker is the answer; no transcript line
   expect(opened).toHaveLength(1)
   expect(opened[0]).toMatchObject({ id: 'live-typing', focus: true, closeOnEscape: true })
-  expect(await options($)).toEqual(['typing:on=On ✔', 'typing:demo=Demo', 'typing:off=Off', 'agents:full=Full', 'agents:brief=Brief', 'agents:off=Off ✔'])
+  expect(await options($)).toEqual(['typing:on=On ✔', 'typing:demo=Demo', 'typing:off=Off', 'agents:full=Full', 'agents:brief=Brief', 'agents:off=Off ✔', 'snow:on=On ✔', 'snow:off=Off'])
 })
 
 test('the picker: Enter on an option switches it, the ✔ moves, and on/off and agents are remembered', async ($, on) => {
@@ -114,7 +114,7 @@ test('the picker: Enter on an option switches it, the ✔ moves, and on/off and 
   await ui.press({ key: 'agents:brief' })
   const now = (await ui.findAll({ type: 'Button' })).map((b: any) => b.text)
   await ui.unmount()
-  expect(now).toEqual(['On', 'Demo', 'Off ✔', 'Full', 'Brief ✔', 'Off'])
+  expect(now).toEqual(['On', 'Demo', 'Off ✔', 'Full', 'Brief ✔', 'Off', 'On ✔', 'Off'])
   expect(store.typing).toBe('off')
   expect(store.agentsMain).toBe('brief')
 })
@@ -154,7 +154,7 @@ for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     await start($)
     for (const cols of [24, 40, 120]) {
       const ui = await $.ui.mount(PANE(surface, cols) as any)
-      expect(await ui.findAll({ type: 'Button' })).toHaveLength(6)
+      expect(await ui.findAll({ type: 'Button' })).toHaveLength(8)
       await ui.unmount()
     }
   })
